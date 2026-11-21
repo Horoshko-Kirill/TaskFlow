@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: taskflow-api-shadow
+  namespace: default
+spec:
+  selector:
+    app: taskflow-api-shadow
+  ports:
+    - port: 8080
+      targetPort: 8080

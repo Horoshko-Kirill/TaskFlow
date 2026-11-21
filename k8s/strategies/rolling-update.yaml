@@ -1,0 +1,9 @@
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: taskflow-api:3.0.0
+          env:
+            - name: APP_VERSION
+              value: "3.0.0"

@@ -1,0 +1,52 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taskflow-api-canary
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: taskflow-api-canary
+  template:
+    metadata:
+      labels:
+        app: taskflow-api-canary
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: api
+          image: taskflow-api:2.0.0
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Development
+            - name: ASPNETCORE_URLS
+              value: http://+:8080
+            - name: Database__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: taskflow-db-secret
+                  key: Database__ConnectionString
+            - name: Frontend__Url
+              value: http://localhost
+            - name: APP_VERSION
+              value: "2.0.0"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10

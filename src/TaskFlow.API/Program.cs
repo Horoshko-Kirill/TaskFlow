@@ -3,6 +3,7 @@ using Prometheus;
 using Prometheus.DotNetRuntime;
 using TaskFlow.API.Middleware;
 using TaskFlow.Application.DI;
+using TaskFlow.Infrastructure.Database;
 using TaskFlow.Infrastructure.DI;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,6 +40,39 @@ builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+var appVersion =
+    Environment.GetEnvironmentVariable("APP_VERSION")
+    ?? "1.0.0";
+
+var podName =
+    Environment.GetEnvironmentVariable("HOSTNAME")
+    ?? Environment.MachineName;
+
+var appInfo = Metrics.CreateGauge(
+    "taskflow_app_info",
+    "Information about TaskFlow application instance",
+    new GaugeConfiguration
+    {
+        LabelNames = new[] { "version", "pod" }
+    });
+
+appInfo
+    .WithLabels(appVersion, podName)
+    .Set(1);
+
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-App-Version"] = appVersion;
+        context.Response.Headers["X-Pod-Name"] = podName;
+
+        return Task.CompletedTask;
+    });
+
+    await next();
+});
 
 var runtimeCollector = DotNetRuntimeStatsBuilder
     .Default()
@@ -110,5 +144,55 @@ app.UseHttpsRedirection();
 app.MapControllers();
 
 app.MapMetrics();
+
+app.MapGet("/health/live", () =>
+{
+    return Results.Ok(new
+    {
+        status = "Healthy",
+        pod = podName
+    });
+});
+
+app.MapGet("/health/ready", async (
+    TaskFlowDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var canConnect = await db.Database
+            .CanConnectAsync(cancellationToken);
+
+        if (!canConnect)
+        {
+            return Results.Json(
+                new { status = "Unhealthy", pod = podName },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return Results.Ok(new
+        {
+            status = "Healthy",
+            database = "Connected",
+            pod = podName
+        });
+    }
+    catch
+    {
+        return Results.Json(
+            new { status = "Unhealthy", pod = podName },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+app.MapGet("/version", () =>
+{
+    return Results.Ok(new
+    {
+        application = "TaskFlow",
+        version = appVersion,
+        pod = podName
+    });
+});
 
 app.Run();
